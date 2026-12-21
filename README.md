@@ -12,18 +12,40 @@ Always-on cloud desktop streaming agents burn \$3–\$42/hr and rely on cloud-si
   - `INV-4` **Zero-Guessing Target Verification:** Binds every action to fresh `frame_hash`, `window_id`, and bounded AX tree IDs.
   - `INV-5` **Explicit Data-Egress Sovereignty:** Push-to-Talk default, `https://` domain egress allowlist, and `--local-only` mode.
 
-## Quickstart (3 Commands)
+## Quickstart
 
 ```bash
-# 1. Run the built-in self-verification & security invariant check
+# macOS / Linux
 PYTHONPATH=src python3 -m openskydive verify
-
-# 2. Run the interactive Dry-Run smoke demo (zero API keys required)
 PYTHONPATH=src python3 -m openskydive demo
+PYTHONPATH=src python3 -W error -m unittest discover -s tests -v
 
-# 3. Run the full unit & adversarial safety test suite
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+# Windows PowerShell
+$env:PYTHONPATH="src"; python -m openskydive verify
+$env:PYTHONPATH="src"; python -m openskydive demo
+$env:PYTHONPATH="src"; python -W error -m unittest discover -s tests -v
 ```
+
+Current automated baseline: **34/34 tests passing** under `python -W error` (0 warnings, 0 external runtime dependencies).
+
+## CLI Commands
+- `verify` — Run the built-in self-verification & `INV-1`..`INV-5` invariant check.
+- `demo` — Run the Dry-Run smoke demo (zero API keys required).
+- `status` — Print current version, execution mode, and session ID.
+- `mcp --transport stdio|http --host 127.0.0.1 --port 8765 --token-env OPENSKYDIVE_MCP_TOKEN` — Run the 9-tool MCP JSON-RPC 2.0 server (`INV-2` zero self-approval, loopback-only HTTP with Bearer auth).
+- `mcp-config --transport stdio|http` — Print a safe Claude/Cursor/Antigravity MCP JSON snippet using env-var placeholders (no embedded secrets).
+- `audit --log-path runs/audit.jsonl` — Summarize a redacted JSONL audit log (`INV-3`).
+- `ollama-check --model llama3.2 --base-url http://127.0.0.1:11434` — Run a loopback-only `inspect` check against local Ollama (`INV-5`).
+
+## Platform Drivers & Safety Adapters
+- **Cross-Platform `OSDriver` Adapters (`src/openskydive/drivers/`):**
+  - `WindowsOSDriver` (Dry-Run default, `MAX_AX_NODES_WINDOWS = 512`, `INV-3` password surface guard; live read-only `snapshot()` and `get_process_name()` verified on Windows 11 Pro).
+  - `MacOSDriver` and `LinuxDriver` (Dry-Run default, `MAX_AX_NODES_DEFAULT = 256`, `INV-3` password surface guard).
+- **Windows Safety Adapters (`src/openskydive/drivers/`):**
+  - `WindowsKillSwitchHook` (`Win32HotkeyAPI` daemon-thread `RegisterHotKey` loop, `<= 15 ms` kill switch).
+  - `WindowsConsentOverlay` & opt-in `show_tkinter_consent_dialog` (24 s fail-closed countdown, non-synthetic `physical_hid` confirmation).
+  - `WindowsSendInputActuator` (opt-in `Win32InputAPI` actuator preserving Dry-Run default and `INV-4` `[0..1000]` bounds).
+- See [Release & Signing Checklist](docs/RELEASE_CHECKLIST.md) for `[UNVERIFIED — REQUIRES MANUAL CHECK]` native OS items and signing steps.
 
 ## Documentation & Blueprints
 - [Architecture Blueprint](docs/ARCHITECTURE.md)

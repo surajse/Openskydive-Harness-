@@ -11,7 +11,15 @@ from openskydive.audit_log import summarize_audit_log
 from openskydive.daemon import HarnessDaemon
 from openskydive.mcp_server import MCP_TOOLS, MCPServer
 from openskydive.model_adapter import EgressBlockedError, ModelResponseError, OllamaLocalAdapter
-from openskydive.models import CaptureFrame, KILL_SWITCH_BUDGET_MS
+from openskydive.models import (
+    ALLOWED_VERBS,
+    CONSENT_TIMEOUT_SECONDS,
+    CaptureFrame,
+    IDLE_TIMEOUT_SECONDS,
+    KILL_SWITCH_BUDGET_MS,
+    MAX_BATCH_STEPS,
+    MAX_SESSION_ROUNDS,
+)
 
 
 def cmd_verify() -> int:
@@ -115,9 +123,28 @@ def cmd_mcp_config(
     return 0
 
 
+def cmd_policy() -> int:
+    daemon = HarnessDaemon()
+    print(json.dumps({
+        "local_only": daemon.policy.local_only,
+        "push_to_talk_default": daemon.policy.push_to_talk_default,
+        "allowed_domains": sorted(daemon.policy.allowed_domains),
+        "allowed_verb_count": len(ALLOWED_VERBS),
+        "allowed_verbs": sorted(ALLOWED_VERBS),
+        "bounds": {
+            "max_batch_steps": MAX_BATCH_STEPS,
+            "max_session_rounds": MAX_SESSION_ROUNDS,
+            "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS,
+            "consent_timeout_seconds": CONSENT_TIMEOUT_SECONDS,
+            "kill_switch_budget_ms": KILL_SWITCH_BUDGET_MS,
+        },
+    }, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="openskydive", description="OpenSkydive Harness CLI")
-    parser.add_argument("command", choices=["verify", "demo", "status", "mcp", "audit", "ollama-check", "mcp-config"], help="Command to execute")
+    parser.add_argument("command", choices=["verify", "demo", "status", "mcp", "audit", "ollama-check", "mcp-config", "policy"], help="Command to execute")
     parser.add_argument("--log-path", default="runs/audit.jsonl", help="Path to redacted JSONL audit log")
     parser.add_argument("--model", default="llama3.2", help="Model ID for ollama-check")
     parser.add_argument("--base-url", default="http://127.0.0.1:11434", help="Loopback base URL for ollama-check")
@@ -146,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             token_env=args.token_env,
         )
+    if args.command == "policy":
+        return cmd_policy()
     if args.command == "mcp":
         daemon = HarnessDaemon()
         token = os.environ.get(args.token_env) or None

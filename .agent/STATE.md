@@ -1,6 +1,9 @@
 # Execution State
 
-- **Current Phase:** v0.4 Complete (Tasks 11–13 Verified)
+- **Current Phase:** v0.5.0 Released (Tasks 14–16 Complete)
+- **Task 16 (Release `v0.5.0`):** Completed — bumped version to `0.5.0`, verified `35/35` tests (`-W error`, 0 warnings), committed, tagged `v0.5.0`, and pushed to GitHub
+- **Task 15 (Policy Egress Allowlist Inspection CLI):** Completed — added `cmd_policy` and `openskydive policy` subcommand + `tests/test_cli_policy.py`; 35/35 unit tests PASS (0.573s, `-W error`, 0 warnings), `openskydive policy` PASS, `openskydive verify` PASS, `openskydive demo` PASS
+- **Task 14 (Update `README.md` for v0.5):** Completed — documented all 7 CLI commands, cross-platform `OSDriver` adapters, Windows safety adapters, and `34/34` zero-warning baseline
 - **Task 13 (MCP Client Config Generator):** Completed — added `cmd_mcp_config` and `openskydive mcp-config --transport stdio|http --host --port --token-env` (`INV-3`/`INV-5`, env-var placeholder only); 34/34 unit tests PASS (0.593s, `-W error`, 0 warnings), `openskydive verify` PASS, `openskydive demo` PASS, `openskydive mcp-config` PASS
 - **Task 12 (Live Local Ollama Smoke Command):** Completed — added `cmd_ollama_check` and `openskydive ollama-check --model --base-url` enforcing `INV-5` loopback-only via `OllamaLocalAdapter`; 33/33 unit tests PASS (0.630s, `-W error`, 0 warnings), `openskydive verify` PASS, `openskydive demo` PASS
 - **Task 11 (Redacted JSONL Audit Log Writer):** Completed — added `src/openskydive/audit_log.py` (`sanitize_record`, `append_audit_record`, `summarize_audit_log`), CLI `audit --log-path`, and `tests/test_audit_log.py` (`INV-3`, `FR-12`); 32/32 unit tests PASS (0.589s, `-W error`, 0 warnings), `openskydive verify` PASS, `openskydive demo` PASS, `openskydive audit` PASS

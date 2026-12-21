@@ -31,3 +31,9 @@
 - [x] Task 11: Redacted JSONL Audit Log Writer (`src/openskydive/audit_log.py`, SHA-256 redacted typed text only per `INV-3`, CLI `audit` summary command)
 - [x] Task 12: Live Local Ollama Smoke Command (`openskydive ollama-check --model <id> --base-url http://127.0.0.1:11434`, `INV-5` loopback-only check, mocked unit tests)
 - [x] Task 13: MCP Client Config Generator (`openskydive mcp-config --transport stdio|http`, prints safe Claude/Cursor/Antigravity JSON snippet without exposing secrets)
+
+## v0.5 Documentation & Policy Ergonomics
+
+- [x] Task 14: Update `README.md` for v0.5 (document `mcp`, `audit`, `ollama-check`, `mcp-config`, cross-platform drivers, Windows 11 live checks, and `34/34` test baseline)
+- [x] Task 15: Policy Egress Allowlist Inspection CLI (`openskydive policy` subcommand printing active `local_only`, `push_to_talk_default`, allowed domains, and hard bounds from `models.py`)
+- [x] Task 16: Refresh Release Notes & Package `v0.5.0` (bump version, verify `-W error`, commit, tag `v0.5.0`, push to GitHub)

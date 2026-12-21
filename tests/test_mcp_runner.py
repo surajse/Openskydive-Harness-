@@ -95,6 +95,28 @@ class TestMCPRunner(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_cli_mcp_config_stdio_http_and_blocks_non_loopback(self) -> None:
+        from unittest.mock import patch
+        from openskydive.cli import cmd_mcp_config
+
+        with patch("sys.stdout", new_callable=io.StringIO) as buf:
+            rc = cmd_mcp_config(transport="stdio")
+        self.assertEqual(rc, 0)
+        cfg_stdio = json.loads(buf.getvalue())
+        self.assertEqual(cfg_stdio["mcpServers"]["openskydive"]["command"], "python")
+
+        with patch("sys.stdout", new_callable=io.StringIO) as buf:
+            rc_http = cmd_mcp_config(transport="http", host="127.0.0.1", port=8765, token_env="MY_TOK")
+        self.assertEqual(rc_http, 0)
+        cfg_http = json.loads(buf.getvalue())
+        self.assertEqual(cfg_http["mcpServers"]["openskydive"]["url"], "http://127.0.0.1:8765/mcp")
+        self.assertIn("${MY_TOK}", cfg_http["mcpServers"]["openskydive"]["headers"]["Authorization"])
+
+        with patch("sys.stdout", new_callable=io.StringIO) as buf:
+            rc_bad = cmd_mcp_config(transport="http", host="0.0.0.0")
+        self.assertEqual(rc_bad, 2)
+        self.assertEqual(json.loads(buf.getvalue())["status"], "BLOCKED")
+
 
 if __name__ == "__main__":
     unittest.main()

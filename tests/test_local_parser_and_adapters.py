@@ -185,6 +185,27 @@ class TestLocalParserAndAdapters(unittest.TestCase):
         self.assertNotIn(secret, str(ctx.exception))
         self.assertIn("[REDACTED]", str(ctx.exception))
 
+    def test_cli_ollama_check_enforces_loopback_and_reports_pass(self) -> None:
+        from openskydive.cli import cmd_ollama_check
+
+        # Non-loopback URL blocked (INV-5)
+        with patch("sys.stdout", new_callable=io.StringIO) as buf:
+            rc_blocked = cmd_ollama_check(model_id="m1", base_url="https://remote.example.com")
+        self.assertEqual(rc_blocked, 2)
+        self.assertEqual(json.loads(buf.getvalue())["status"], "BLOCKED")
+
+        # Loopback URL with mocked response succeeds
+        fake_resp = _FakeHTTPResponse(
+            {"choices": [{"message": {"content": json.dumps({"actions": [{"verb": "inspect"}]})}}]}
+        )
+        with patch("openskydive.model_adapter.urlopen", return_value=fake_resp), \
+             patch("sys.stdout", new_callable=io.StringIO) as buf:
+            rc_ok = cmd_ollama_check(model_id="local-test", base_url="http://127.0.0.1:11434")
+        self.assertEqual(rc_ok, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["status"], "PASS")
+        self.assertEqual(payload["first_verb"], "inspect")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,9 +7,11 @@ import os
 import sys
 
 from openskydive import __version__
+from openskydive.audit_log import summarize_audit_log
 from openskydive.daemon import HarnessDaemon
 from openskydive.mcp_server import MCP_TOOLS, MCPServer
-from openskydive.models import KILL_SWITCH_BUDGET_MS
+from openskydive.model_adapter import EgressBlockedError, ModelResponseError, OllamaLocalAdapter
+from openskydive.models import CaptureFrame, KILL_SWITCH_BUDGET_MS
 
 
 def cmd_verify() -> int:
@@ -55,9 +57,70 @@ def cmd_demo() -> int:
     return 0
 
 
+def cmd_ollama_check(model_id: str, base_url: str = "http://127.0.0.1:11434") -> int:
+    try:
+        adapter = OllamaLocalAdapter(model_id=model_id, base_url=base_url)
+    except EgressBlockedError as exc:
+        print(json.dumps({"status": "BLOCKED", "reason": str(exc)}, indent=2))
+        return 2
+    frame = CaptureFrame("sha256:ollama-check", "win_check", "Browser", "Ollama Check")
+    try:
+        proposals = adapter.propose_actions("inspect current window", frame)
+    except ModelResponseError as exc:
+        print(json.dumps({"status": "ERROR", "reason": str(exc)}, indent=2))
+        return 1
+    print(json.dumps({
+        "status": "PASS",
+        "model": model_id,
+        "base_url": adapter.base_url,
+        "proposal_count": len(proposals),
+        "first_verb": proposals[0].verb if proposals else None,
+    }, indent=2))
+    return 0
+
+
+def cmd_mcp_config(
+    transport: str = "stdio",
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    token_env: str = "OPENSKYDIVE_MCP_TOKEN",
+) -> int:
+    if transport == "http":
+        if host.strip().lower() not in {"127.0.0.1", "localhost", "::1"}:
+            print(json.dumps({
+                "status": "BLOCKED",
+                "reason": f"INV-5: MCP HTTP host must be loopback, got '{host}'.",
+            }, indent=2))
+            return 2
+        config = {
+            "mcpServers": {
+                "openskydive": {
+                    "url": f"http://{host}:{port}/mcp",
+                    "headers": {
+                        "Authorization": f"Bearer ${{{token_env}}}",
+                    },
+                }
+            }
+        }
+    else:
+        config = {
+            "mcpServers": {
+                "openskydive": {
+                    "command": "python",
+                    "args": ["-m", "openskydive", "mcp", "--transport", "stdio"],
+                }
+            }
+        }
+    print(json.dumps(config, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="openskydive", description="OpenSkydive Harness CLI")
-    parser.add_argument("command", choices=["verify", "demo", "status", "mcp"], help="Command to execute")
+    parser.add_argument("command", choices=["verify", "demo", "status", "mcp", "audit", "ollama-check", "mcp-config"], help="Command to execute")
+    parser.add_argument("--log-path", default="runs/audit.jsonl", help="Path to redacted JSONL audit log")
+    parser.add_argument("--model", default="llama3.2", help="Model ID for ollama-check")
+    parser.add_argument("--base-url", default="http://127.0.0.1:11434", help="Loopback base URL for ollama-check")
     parser.add_argument("--transport", choices=["stdio", "http"], default="stdio", help="MCP server transport")
     parser.add_argument("--host", default="127.0.0.1", help="Loopback host for MCP HTTP transport")
     parser.add_argument("--port", type=int, default=8765, help="Port for MCP HTTP transport")
@@ -71,6 +134,18 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_verify()
     if args.command == "demo":
         return cmd_demo()
+    if args.command == "audit":
+        print(json.dumps(summarize_audit_log(args.log_path), indent=2))
+        return 0
+    if args.command == "ollama-check":
+        return cmd_ollama_check(model_id=args.model, base_url=args.base_url)
+    if args.command == "mcp-config":
+        return cmd_mcp_config(
+            transport=args.transport,
+            host=args.host,
+            port=args.port,
+            token_env=args.token_env,
+        )
     if args.command == "mcp":
         daemon = HarnessDaemon()
         token = os.environ.get(args.token_env) or None

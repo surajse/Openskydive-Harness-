@@ -25,3 +25,9 @@
 - [x] Task 08: Live Windows `RegisterHotKey` Kill Switch Background Thread (`src/openskydive/drivers/windows_safety.py`, stdlib `ctypes` `user32.RegisterHotKey`/`UnregisterHotKey`/`GetMessageW` loop with mocked unit tests)
 - [x] Task 09: Opt-in Windows `tkinter` Modal Physical-Only Consent Overlay UI (`src/openskydive/drivers/windows_safety.py`, 24 s countdown fail-closed timer, non-synthetic confirmation callback)
 - [x] Task 10: Windows `SendInput` Opt-in HID Actuator (`src/openskydive/drivers/windows_driver.py`, Dry-Run default preserved, strict `INV-1`/`INV-2`/`INV-4` gating, mocked unit tests)
+
+## v0.4 Developer Usability & Auditability
+
+- [x] Task 11: Redacted JSONL Audit Log Writer (`src/openskydive/audit_log.py`, SHA-256 redacted typed text only per `INV-3`, CLI `audit` summary command)
+- [x] Task 12: Live Local Ollama Smoke Command (`openskydive ollama-check --model <id> --base-url http://127.0.0.1:11434`, `INV-5` loopback-only check, mocked unit tests)
+- [x] Task 13: MCP Client Config Generator (`openskydive mcp-config --transport stdio|http`, prints safe Claude/Cursor/Antigravity JSON snippet without exposing secrets)

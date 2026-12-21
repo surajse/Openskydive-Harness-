@@ -129,6 +129,22 @@ class TestWindowsOSDriver(unittest.TestCase):
         driver.release_all_held_inputs()
         self.assertEqual(api.released, 1)
 
+    def test_read_uia_nodes_falls_back_to_enum_child_ax_nodes(self) -> None:
+        class _FakeEnumAPI(_FakeWin32API):
+            def __init__(self) -> None:
+                super().__init__(hwnd=505, title="App", pid=12, app_name="app.exe")
+                self.called_with: tuple[int, int] | None = None
+
+            def enum_child_ax_nodes(self, hwnd: int, max_nodes: int) -> tuple[AXNode, ...]:
+                self.called_with = (hwnd, max_nodes)
+                return tuple(AXNode(f"hwnd_{i}", "Button", f"B{i}") for i in range(max_nodes + 10))
+
+        api = _FakeEnumAPI()
+        driver = WindowsOSDriver(api=api, max_ax_nodes=MAX_AX_NODES_WINDOWS)
+        frame = driver.snapshot()
+        self.assertEqual(api.called_with, (505, MAX_AX_NODES_WINDOWS))
+        self.assertEqual(len(frame.ax_nodes), MAX_AX_NODES_WINDOWS)
+
 
 if __name__ == "__main__":
     unittest.main()

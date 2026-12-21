@@ -18,7 +18,7 @@
   - [x] `WindowsOSDriver.snapshot()` (read-only foreground window metadata via `user32` `ctypes` verified live on Windows 11 Pro 10.0.26300, Python 3.14.8: returned `window_id=hwnd_525296`, `frame_hash=sha256:2f5000f345d9f5d8`, `ax_nodes=0`, `ax_verified=True`, `has_title=True`; zero input mutation).
   - [x] `WindowsOSDriver.get_process_name` (`QueryFullProcessImageNameW` via `kernel32.OpenProcess(0x1000)` verified live on Windows 11 Pro: resolved `app_name=Antigravity.exe`, safe fallback to `pid:<pid>` on error).
   - [ ] `WindowsOSDriver.capture_dxgi_frame` (DXGI Desktop Duplication capture).
-  - [ ] `WindowsOSDriver.read_uia_nodes` (full UI Automation COM tree walk, bounded `<= 512`).
+  - [ ] `WindowsOSDriver.read_uia_nodes` (stdlib Win32 `EnumChildWindows` verified live on Windows 11 Pro returning `ax_nodes=3`; full UI Automation COM tree walk for Chromium/Electron apps remains `[UNVERIFIED — REQUIRES MANUAL CHECK]`).
   - [ ] `WindowsOSDriver.perform` (live Win32 `SendInput` actuation with explicit Dry-Run opt-out).
   - [ ] `WindowsKillSwitchHook` (live `RegisterHotKey` / `SetWindowsHookExW(WH_KEYBOARD_LL)` message loop).
   - [ ] `WindowsConsentOverlay` (live topmost modal UI window for physical HID confirmation).

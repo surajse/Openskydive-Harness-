@@ -82,6 +82,42 @@ class _DefaultWin32WindowAPI:
             return (0, 0, 0, 0)
         return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
 
+    def enum_child_ax_nodes(self, hwnd: int, max_nodes: int = MAX_AX_NODES_WINDOWS) -> tuple[AXNode, ...]:
+        """Enumerate bounded Win32 child controls as AXNode entries (stdlib ctypes)."""
+        if hwnd <= 0 or max_nodes <= 0:
+            return ()
+        parent_rect = self.get_window_rect(hwnd)
+        pw = max(parent_rect[2] - parent_rect[0], 1)
+        ph = max(parent_rect[3] - parent_rect[1], 1)
+        collected: list[AXNode] = []
+
+        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _cb(child_hwnd: int, _lparam: int) -> bool:
+            if len(collected) >= max_nodes:
+                return False
+            cls_buf = ctypes.create_unicode_buffer(128)
+            self._user32.GetClassNameW(child_hwnd, cls_buf, 128)
+            label = self.get_window_text(child_hwnd)
+            if not label and not cls_buf.value:
+                return True
+            crect = self.get_window_rect(child_hwnd)
+            x1 = max(0, min(1000, int(((crect[0] - parent_rect[0]) / pw) * 1000)))
+            y1 = max(0, min(1000, int(((crect[1] - parent_rect[1]) / ph) * 1000)))
+            x2 = max(0, min(1000, int(((crect[2] - parent_rect[0]) / pw) * 1000)))
+            y2 = max(0, min(1000, int(((crect[3] - parent_rect[1]) / ph) * 1000)))
+            collected.append(AXNode(
+                node_id=f"hwnd_{child_hwnd}",
+                role=cls_buf.value or "control",
+                label=label,
+                bounds_norm=(x1, y1, x2, y2),
+            ))
+            return True
+
+        cb = enum_proc_type(_cb)
+        self._user32.EnumChildWindows(hwnd, cb, 0)
+        return tuple(collected[:max_nodes])
+
     def get_process_name(self, pid: int) -> str:
         """Resolve executable basename via QueryFullProcessImageNameW with safe fallback."""
         if pid <= 0:
@@ -133,14 +169,17 @@ class WindowsOSDriver:
         self.released_count: int = 0
 
     def read_uia_nodes(self, hwnd: int) -> tuple[AXNode, ...]:
-        """Read bounded UI Automation nodes for `hwnd` (<= MAX_AX_NODES_WINDOWS = 512).
+        """Read bounded AX nodes for `hwnd` (<= MAX_AX_NODES_WINDOWS = 512).
 
-        [UNVERIFIED — REQUIRES MANUAL CHECK]: Full Windows UI Automation COM tree walk
-        is not wired without external COM dependencies; inject `ax_provider` for testing
-        or native host integration.
+        Uses `ax_provider` when injected; otherwise falls back to stdlib Win32
+        `EnumChildWindows` when supported by `self._api`. Full UI Automation COM
+        tree walk remains [UNVERIFIED — REQUIRES MANUAL CHECK] for Chromium/Electron apps.
         """
         if self._ax_provider is not None:
             return self._ax_provider(hwnd)[: self.max_ax_nodes]
+        enum_fn = getattr(self._api, "enum_child_ax_nodes", None)
+        if callable(enum_fn):
+            return enum_fn(hwnd, self.max_ax_nodes)[: self.max_ax_nodes]
         return ()
 
     def capture_dxgi_frame(self, hwnd: int) -> bytes:

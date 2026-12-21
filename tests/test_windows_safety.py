@@ -29,6 +29,51 @@ class TestWindowsSafetyAdapters(unittest.TestCase):
         hook.stop()
         self.assertFalse(hook.active)
 
+    def test_kill_switch_background_thread_with_mocked_hotkey_api(self) -> None:
+        import time
+
+        class _FakeHotkeyAPI:
+            def __init__(self) -> None:
+                self.registered = False
+                self.unregistered = False
+                self.quit_posted = False
+                self.messages: list[tuple[int, int]] = [(0x0312, 1)]  # WM_HOTKEY, hotkey_id=1
+
+            def register_hotkey(self, hotkey_id: int, modifiers: int, vk: int) -> bool:
+                self.registered = True
+                return True
+
+            def unregister_hotkey(self, hotkey_id: int) -> bool:
+                self.unregistered = True
+                return True
+
+            def poll_message(self) -> tuple[int, int] | None:
+                if self.messages:
+                    return self.messages.pop(0)
+                return None
+
+            def post_quit(self, thread_id: int) -> None:
+                self.quit_posted = True
+                self.messages.append((0x0012, 0))  # WM_QUIT
+
+        driver = InMemoryDryRunDriver()
+        host = NativeHost(driver=driver)
+        api = _FakeHotkeyAPI()
+        hook = WindowsKillSwitchHook(host, hotkey_api=api, hotkey_id=1)
+
+        hook.start()
+        deadline = time.monotonic() + 1.0
+        while not host.is_killed and time.monotonic() < deadline:
+            time.sleep(0.005)
+        hook.stop()
+
+        self.assertTrue(api.registered)
+        self.assertTrue(api.unregistered)
+        self.assertTrue(api.quit_posted)
+        self.assertTrue(host.is_killed)
+        self.assertLessEqual(hook.last_trigger_ms, KILL_SWITCH_BUDGET_MS)
+        self.assertEqual(driver.released_count, 1)
+
     def test_consent_overlay_accepts_physical_and_rejects_synthetic_or_timeout(self) -> None:
         now = [100.0]
         clock = lambda: now[0]
@@ -90,6 +135,11 @@ class TestWindowsSafetyAdapters(unittest.TestCase):
         # 5. No prompt_fn attached -> fail-closed None
         overlay_none = WindowsConsentOverlay(gate=gate, clock=clock)
         self.assertIsNone(overlay_none.request_consent(action))
+
+    def test_show_tkinter_consent_dialog_is_callable_without_gui_on_import(self) -> None:
+        from openskydive.drivers.windows_safety import show_tkinter_consent_dialog
+
+        self.assertTrue(callable(show_tkinter_consent_dialog))
 
 
 if __name__ == "__main__":

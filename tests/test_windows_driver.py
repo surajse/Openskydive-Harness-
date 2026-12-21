@@ -82,6 +82,53 @@ class TestWindowsOSDriver(unittest.TestCase):
         driver.release_all_held_inputs()
         self.assertEqual(driver.released_count, 1)
 
+    def test_sendinput_actuator_opt_in_and_bounds_check(self) -> None:
+        from openskydive.drivers.windows_driver import WindowsSendInputActuator
+
+        class _FakeInputAPI:
+            def __init__(self) -> None:
+                self.clicks: list[tuple[int, int]] = []
+                self.scrolls: list[tuple[str, int]] = []
+                self.released = 0
+
+            def click_norm(self, x_norm: int, y_norm: int) -> None:
+                self.clicks.append((x_norm, y_norm))
+
+            def scroll(self, direction: str, amount: int) -> None:
+                self.scrolls.append((direction, amount))
+
+            def release_modifiers(self) -> None:
+                self.released += 1
+
+        api = _FakeInputAPI()
+        actuator = WindowsSendInputActuator(input_api=api)
+        driver = WindowsOSDriver(
+            api=_FakeWin32API(hwnd=404, title="Docs", pid=9, app_name="browser.exe"),
+            dry_run=False,
+            hid_actuator=actuator,
+            input_releaser=actuator.release_all,
+        )
+
+        # Dry-Run mode still skips live input even when dry_run=False on driver
+        skip_res = driver.perform(ActionProposal(verb="click", coords_norm=(500, 500)), ExecutionMode.DRY_RUN)
+        self.assertIn("[dry_run:windows]", skip_res)
+        self.assertEqual(api.clicks, [])
+
+        # Explicit live mode invokes injected SendInput API
+        ok_res = driver.perform(ActionProposal(verb="click", coords_norm=(500, 500)), ExecutionMode.DRIVE_HID)
+        self.assertIn("[live:windows]", ok_res)
+        self.assertEqual(api.clicks, [(500, 500)])
+
+        driver.perform(ActionProposal(verb="scroll", direction="down", amount=5), ExecutionMode.DRIVE_HID)
+        self.assertEqual(api.scrolls, [("down", 5)])
+
+        # INV-4 out-of-bounds rejected
+        with self.assertRaises(ValueError):
+            driver.perform(ActionProposal(verb="click", coords_norm=(1500, 500)), ExecutionMode.DRIVE_HID)
+
+        driver.release_all_held_inputs()
+        self.assertEqual(api.released, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

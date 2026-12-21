@@ -22,3 +22,6 @@
 ## v0.3 Cross-Platform Expansion
 
 - [x] Task 07: macOS & Linux `OSDriver` typed adapters (`MacOSDriver`, `LinuxDriver`, `MAX_AX_NODES_DEFAULT = 256`, Dry-Run default, `INV-3` password surface guard; native APIs marked `[UNVERIFIED — REQUIRES MANUAL CHECK]`)
+- [x] Task 08: Live Windows `RegisterHotKey` Kill Switch Background Thread (`src/openskydive/drivers/windows_safety.py`, stdlib `ctypes` `user32.RegisterHotKey`/`UnregisterHotKey`/`GetMessageW` loop with mocked unit tests)
+- [x] Task 09: Opt-in Windows `tkinter` Modal Physical-Only Consent Overlay UI (`src/openskydive/drivers/windows_safety.py`, 24 s countdown fail-closed timer, non-synthetic confirmation callback)
+- [x] Task 10: Windows `SendInput` Opt-in HID Actuator (`src/openskydive/drivers/windows_driver.py`, Dry-Run default preserved, strict `INV-1`/`INV-2`/`INV-4` gating, mocked unit tests)

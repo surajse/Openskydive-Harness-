@@ -1,6 +1,9 @@
 # Execution State
 
-- **Current Phase:** v0.3 Task 07 Complete (Cross-Platform macOS & Linux OSDriver Adapters)
+- **Current Phase:** v0.3 Complete (Tasks 07–10 Verified)
+- **Task 10 (Windows `SendInput` Opt-in HID Actuator):** Completed — added `Win32InputAPI` and `WindowsSendInputActuator` (`DEC-02` Dry-Run default, `INV-4` `[0..1000]` coord bounds check, live backend marked `[UNVERIFIED — REQUIRES MANUAL CHECK]`); 30/30 unit tests PASS (0.577s, `-W error`, 0 warnings), `openskydive verify` PASS, `openskydive demo` PASS
+- **Task 09 (Opt-in `tkinter` Consent Overlay UI):** Completed — added `show_tkinter_consent_dialog` with 24 s fail-closed countdown timer, topmost modal UI, and non-synthetic `physical_hid` confirmation (`INV-2`, live GUI marked `[UNVERIFIED — REQUIRES MANUAL CHECK]`); 29/29 unit tests PASS (0.571s, `-W error`, 0 warnings), `openskydive verify` PASS, `openskydive demo` PASS
+- **Task 08 (Windows `RegisterHotKey` Kill Switch Background Thread):** Completed — added `Win32HotkeyAPI`, `_DefaultWin32HotkeyAPI`, and daemon-thread `start()`/`stop()` loop in `WindowsKillSwitchHook` (`INV-1`, live desktop registration marked `[UNVERIFIED — REQUIRES MANUAL CHECK]`); 28/28 unit tests PASS (0.578s, `-W error`, 0 warnings), `openskydive verify` PASS, `openskydive demo` PASS
 - **Environment:** Microsoft Windows 11 Pro (10.0.26300, 64-bit), Python 3.14.8 (`python`; `python3` alias not installed)
 - **Phase 0 (400-Question Discovery Debate):** Completed (8 batches x 50 Qs = 400 Qs + `.agent/DECISIONS.md`)
 - **Phase 1 (ARCHITECTURE, PRD, TRD, OSS Hygiene):** Completed

@@ -197,3 +197,45 @@ class WindowsOSDriver:
         self.released_count += 1
         if self._input_releaser is not None:
             self._input_releaser()
+
+
+class Win32InputAPI(Protocol):
+    """Minimal injectable Win32 HID surface for opt-in SendInput actuation."""
+
+    def click_norm(self, x_norm: int, y_norm: int) -> None: ...
+    def scroll(self, direction: str, amount: int) -> None: ...
+    def release_modifiers(self) -> None: ...
+
+
+class WindowsSendInputActuator:
+    """Opt-in Win32 SendInput actuator wrapper.
+
+    [UNVERIFIED — REQUIRES MANUAL CHECK]: Live `user32.SendInput` dispatch is only
+    exercised when explicitly opted in (`dry_run=False`) on an interactive desktop.
+    Inject `input_api` for deterministic headless unit tests.
+    """
+
+    def __init__(self, input_api: Win32InputAPI | None = None) -> None:
+        self._input_api = input_api
+
+    def __call__(self, action: ActionProposal, mode: ExecutionMode) -> str:
+        if mode == ExecutionMode.DRY_RUN:
+            return f"[dry_run:sendinput] skipped {action.verb}"
+        if self._input_api is None:
+            raise NotImplementedError(
+                "[UNVERIFIED — REQUIRES MANUAL CHECK] Live Win32 SendInput backend is not attached."
+            )
+        if action.verb in {"click", "double_click", "right_click"} and action.coords_norm is not None:
+            x, y = action.coords_norm
+            if not (0 <= x <= 1000 and 0 <= y <= 1000):
+                raise ValueError(f"INV-4: Normalized coords {action.coords_norm} out of [0..1000] bounds.")
+            self._input_api.click_norm(x, y)
+            return f"[live:windows] {action.verb} at {action.coords_norm}"
+        if action.verb == "scroll":
+            self._input_api.scroll(action.direction or "down", action.amount or 3)
+            return f"[live:windows] scroll {action.direction or 'down'}"
+        return f"[live:windows] noop {action.verb}"
+
+    def release_all(self) -> None:
+        if self._input_api is not None:
+            self._input_api.release_modifiers()

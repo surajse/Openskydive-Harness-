@@ -1,0 +1,87 @@
+"""Unit tests for WindowsOSDriver with mocked Win32 API calls (no live HID mutation)."""
+from __future__ import annotations
+
+import unittest
+
+from openskydive.drivers.windows_driver import MAX_AX_NODES_WINDOWS, WindowsOSDriver
+from openskydive.models import ActionProposal, AXNode, ExecutionMode
+from openskydive.native_host import NativeHost, PasswordSurfaceBlockedError
+
+
+class _FakeWin32API:
+    def __init__(self, hwnd: int = 1001, title: str = "Docs", pid: int = 42, app_name: str = "browser.exe") -> None:
+        self.hwnd = hwnd
+        self.title = title
+        self.pid = pid
+        self.app_name = app_name
+
+    def get_foreground_window(self) -> int:
+        return self.hwnd
+
+    def get_window_text(self, hwnd: int) -> str:
+        return self.title
+
+    def get_window_pid(self, hwnd: int) -> int:
+        return self.pid
+
+    def get_window_rect(self, hwnd: int) -> tuple[int, int, int, int]:
+        return (0, 0, 1280, 720)
+
+    def get_process_name(self, pid: int) -> str:
+        return self.app_name
+
+
+class TestWindowsOSDriver(unittest.TestCase):
+    def test_snapshot_builds_frame_and_bounds_ax_nodes_to_512(self) -> None:
+        many_nodes = tuple(AXNode(f"ax_{i}", "button", f"Btn {i}") for i in range(600))
+        driver = WindowsOSDriver(
+            api=_FakeWin32API(hwnd=202, title="Editor", pid=99, app_name="code.exe"),
+            ax_provider=lambda _hwnd: many_nodes,
+        )
+        frame = driver.snapshot()
+        self.assertEqual(frame.window_id, "hwnd_202")
+        self.assertEqual(frame.app_name, "code.exe")
+        self.assertTrue(frame.frame_hash.startswith("sha256:"))
+        self.assertEqual(len(frame.ax_nodes), MAX_AX_NODES_WINDOWS)
+        self.assertEqual(MAX_AX_NODES_WINDOWS, 512)
+
+    def test_inv3_password_surface_halts_capture(self) -> None:
+        driver_app = WindowsOSDriver(
+            api=_FakeWin32API(app_name="1Password", title="Vault"),
+        )
+        with self.assertRaises(PasswordSurfaceBlockedError):
+            driver_app.snapshot()
+
+        driver_title = WindowsOSDriver(
+            api=_FakeWin32API(app_name="browser.exe", title="Enter Password - Sign In"),
+        )
+        with self.assertRaises(PasswordSurfaceBlockedError):
+            driver_title.snapshot()
+
+    def test_dry_run_default_prevents_live_hid_and_integrates_with_native_host(self) -> None:
+        called = {"hid": False}
+
+        def fake_hid(action: ActionProposal, mode: ExecutionMode) -> str:
+            called["hid"] = True
+            return "live"
+
+        driver = WindowsOSDriver(
+            api=_FakeWin32API(hwnd=303, title="Docs", pid=7, app_name="browser.exe"),
+            hid_actuator=fake_hid,
+        )
+        self.assertTrue(driver.dry_run)
+
+        host = NativeHost(driver=driver, mode=ExecutionMode.DRY_RUN, max_ax_nodes=MAX_AX_NODES_WINDOWS)
+        frame, changed = host.capture()
+        self.assertTrue(changed)
+        action = ActionProposal(verb="inspect", frame_hash=frame.frame_hash, window_id=frame.window_id)
+        result = host.actuate(action, frame)
+        self.assertIn("[dry_run:windows]", result)
+        self.assertFalse(called["hid"])
+
+        driver.release_all_held_inputs()
+        self.assertEqual(driver.released_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

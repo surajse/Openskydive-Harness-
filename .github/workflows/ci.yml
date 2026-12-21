@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run unit and adversarial safety tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+      - name: Run CLI self-verification
+        run: PYTHONPATH=src python3 -m openskydive verify
+      - name: Run Dry-Run smoke demo
+        run: PYTHONPATH=src python3 -m openskydive demo

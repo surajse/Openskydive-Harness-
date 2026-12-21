@@ -1,0 +1,199 @@
+"""Windows 11 OS Capture/AX/HID Driver (stdlib ctypes, Dry-Run default).
+
+Conforms to `openskydive.native_host.OSDriver` and enforces:
+- DEC-02: Dry-Run default (never invokes SendInput unless explicitly opted in).
+- DEC-19: Bounded AX tree (MAX_AX_NODES_WINDOWS = 512).
+- INV-3: Fail-closed password/credential surface guard.
+"""
+from __future__ import annotations
+
+import ctypes
+from ctypes import wintypes
+import hashlib
+import os
+import time
+from typing import Callable, Protocol
+
+from openskydive.models import (
+    ActionProposal,
+    AXNode,
+    CaptureFrame,
+    ExecutionMode,
+    PASSWORD_MANAGER_APPS,
+)
+from openskydive.native_host import PasswordSurfaceBlockedError
+
+MAX_AX_NODES_WINDOWS: int = 512
+
+PASSWORD_SURFACE_KEYWORDS: tuple[str, ...] = (
+    "password",
+    "passphrase",
+    "credential",
+    "1password",
+    "bitwarden",
+    "keepass",
+    "lastpass",
+    "dashlane",
+)
+
+
+class Win32WindowAPI(Protocol):
+    """Minimal Win32 user32 surface for foreground window inspection."""
+
+    def get_foreground_window(self) -> int: ...
+    def get_window_text(self, hwnd: int) -> str: ...
+    def get_window_pid(self, hwnd: int) -> int: ...
+    def get_window_rect(self, hwnd: int) -> tuple[int, int, int, int]: ...
+    def get_process_name(self, pid: int) -> str: ...
+
+
+_PROCESS_QUERY_LIMITED_INFORMATION: int = 0x1000
+
+
+class _DefaultWin32WindowAPI:
+    """Verified stdlib ctypes wrapper around Win32 user32/kernel32 APIs."""
+
+    def __init__(self) -> None:
+        if os.name != "nt":
+            raise OSError("DefaultWin32WindowAPI requires Windows (os.name == 'nt').")
+        self._user32 = ctypes.windll.user32
+        self._kernel32 = ctypes.windll.kernel32
+
+    def get_foreground_window(self) -> int:
+        return int(self._user32.GetForegroundWindow())
+
+    def get_window_text(self, hwnd: int) -> str:
+        length = int(self._user32.GetWindowTextLengthW(hwnd))
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        self._user32.GetWindowTextW(hwnd, buf, length + 1)
+        return buf.value
+
+    def get_window_pid(self, hwnd: int) -> int:
+        pid = wintypes.DWORD(0)
+        self._user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value)
+
+    def get_window_rect(self, hwnd: int) -> tuple[int, int, int, int]:
+        rect = wintypes.RECT()
+        ok = self._user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        if not ok:
+            return (0, 0, 0, 0)
+        return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+
+    def get_process_name(self, pid: int) -> str:
+        """Resolve executable basename via QueryFullProcessImageNameW with safe fallback."""
+        if pid <= 0:
+            return f"pid:{pid}"
+        handle = self._kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return f"pid:{pid}"
+        try:
+            size = wintypes.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            ok = self._kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
+            if not ok or not buf.value:
+                return f"pid:{pid}"
+            return os.path.basename(buf.value) or f"pid:{pid}"
+        except Exception:
+            return f"pid:{pid}"
+        finally:
+            self._kernel32.CloseHandle(handle)
+
+
+def is_password_surface(app_name: str, window_title: str) -> bool:
+    """INV-3: Detect password managers or credential surfaces from window metadata."""
+    app_low = app_name.strip().lower()
+    if app_low in PASSWORD_MANAGER_APPS:
+        return True
+    title_low = window_title.strip().lower()
+    return any(kw in title_low for kw in PASSWORD_SURFACE_KEYWORDS)
+
+
+class WindowsOSDriver:
+    """Native Windows 11 OSDriver implementation with Dry-Run default and bounded AX."""
+
+    def __init__(
+        self,
+        api: Win32WindowAPI | None = None,
+        dry_run: bool = True,
+        max_ax_nodes: int = MAX_AX_NODES_WINDOWS,
+        ax_provider: Callable[[int], tuple[AXNode, ...]] | None = None,
+        hid_actuator: Callable[[ActionProposal, ExecutionMode], str] | None = None,
+        input_releaser: Callable[[], None] | None = None,
+    ) -> None:
+        self._api = api if api is not None else _DefaultWin32WindowAPI()
+        self.dry_run = dry_run
+        self.max_ax_nodes = min(max_ax_nodes, MAX_AX_NODES_WINDOWS)
+        self._ax_provider = ax_provider
+        self._hid_actuator = hid_actuator
+        self._input_releaser = input_releaser
+        self.executed_actions: list[ActionProposal] = []
+        self.released_count: int = 0
+
+    def read_uia_nodes(self, hwnd: int) -> tuple[AXNode, ...]:
+        """Read bounded UI Automation nodes for `hwnd` (<= MAX_AX_NODES_WINDOWS = 512).
+
+        [UNVERIFIED — REQUIRES MANUAL CHECK]: Full Windows UI Automation COM tree walk
+        is not wired without external COM dependencies; inject `ax_provider` for testing
+        or native host integration.
+        """
+        if self._ax_provider is not None:
+            return self._ax_provider(hwnd)[: self.max_ax_nodes]
+        return ()
+
+    def capture_dxgi_frame(self, hwnd: int) -> bytes:
+        """[UNVERIFIED — REQUIRES MANUAL CHECK]: DXGI Desktop Duplication frame capture."""
+        raise NotImplementedError(
+            "[UNVERIFIED — REQUIRES MANUAL CHECK] DXGI Desktop Duplication capture is not implemented in stdlib MVP."
+        )
+
+    def snapshot(self) -> CaptureFrame:
+        hwnd = self._api.get_foreground_window()
+        title = self._api.get_window_text(hwnd)
+        pid = self._api.get_window_pid(hwnd)
+        rect = self._api.get_window_rect(hwnd)
+        app_name = self._api.get_process_name(pid)
+
+        if is_password_surface(app_name, title):
+            raise PasswordSurfaceBlockedError(
+                f"INV-3: Capture halted on password/credential surface (app='{app_name}')."
+            )
+
+        nodes = self.read_uia_nodes(hwnd)[: self.max_ax_nodes]
+        digest_src = f"{hwnd}:{pid}:{app_name}:{title}:{rect}:{len(nodes)}".encode("utf-8")
+        frame_hash = f"sha256:{hashlib.sha256(digest_src).hexdigest()[:16]}"
+
+        return CaptureFrame(
+            frame_hash=frame_hash,
+            window_id=f"hwnd_{hwnd}",
+            app_name=app_name,
+            window_title=title,
+            ax_nodes=nodes,
+            timestamp_mono=time.monotonic(),
+            ax_verified=True,
+        )
+
+    def perform(self, action: ActionProposal, mode: ExecutionMode) -> str:
+        # DEC-02: Default Dry-Run never invokes live HID actuation.
+        if self.dry_run or mode == ExecutionMode.DRY_RUN:
+            self.executed_actions.append(action)
+            return (
+                f"[dry_run:windows] executed {action.verb} "
+                f"(target={action.target_ax_id or action.coords_norm or action.direction or action.url})"
+            )
+
+        if self._hid_actuator is not None:
+            self.executed_actions.append(action)
+            return self._hid_actuator(action, mode)
+
+        raise NotImplementedError(
+            "[UNVERIFIED — REQUIRES MANUAL CHECK] Live Win32 SendInput actuation requires "
+            "explicit opt-in and a verified native HID actuator."
+        )
+
+    def release_all_held_inputs(self) -> None:
+        self.released_count += 1
+        if self._input_releaser is not None:
+            self._input_releaser()

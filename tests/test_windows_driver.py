@@ -145,6 +145,31 @@ class TestWindowsOSDriver(unittest.TestCase):
         self.assertEqual(api.called_with, (505, MAX_AX_NODES_WINDOWS))
         self.assertEqual(len(frame.ax_nodes), MAX_AX_NODES_WINDOWS)
 
+    def test_default_win32_input_api_mocked(self) -> None:
+        from openskydive.drivers.windows_driver import _DefaultWin32InputAPI
+
+        class _FakeUser32:
+            def __init__(self) -> None:
+                self.calls: list[tuple[int, int]] = []
+
+            def GetSystemMetrics(self, idx: int) -> int:
+                return 1920 if idx == 0 else 1080
+
+            def SendInput(self, count: int, _ptr: object, cb_size: int) -> int:
+                self.calls.append((count, cb_size))
+                return count
+
+        fake_u32 = _FakeUser32()
+        api = _DefaultWin32InputAPI(user32=fake_u32)
+        api.click_norm(500, 500)
+        api.scroll("down", 2)
+        api.release_modifiers()
+
+        self.assertEqual(len(fake_u32.calls), 3)
+        self.assertEqual(fake_u32.calls[0][0], 3)  # move + down + up
+        self.assertEqual(fake_u32.calls[1][0], 1)  # wheel
+        self.assertEqual(fake_u32.calls[2][0], 5)  # 5 modifier key-ups
+
 
 if __name__ == "__main__":
     unittest.main()

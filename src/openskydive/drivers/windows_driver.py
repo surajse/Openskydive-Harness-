@@ -246,6 +246,119 @@ class Win32InputAPI(Protocol):
     def release_modifiers(self) -> None: ...
 
 
+# Win32 SendInput constants
+_INPUT_MOUSE: int = 0
+_INPUT_KEYBOARD: int = 1
+_MOUSEEVENTF_MOVE: int = 0x0001
+_MOUSEEVENTF_LEFTDOWN: int = 0x0002
+_MOUSEEVENTF_LEFTUP: int = 0x0004
+_MOUSEEVENTF_WHEEL: int = 0x0800
+_MOUSEEVENTF_ABSOLUTE: int = 0x8000
+_KEYEVENTF_KEYUP: int = 0x0002
+_SM_CXSCREEN: int = 0
+_SM_CYSCREEN: int = 1
+_MODIFIER_VKS: tuple[int, ...] = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt, LWin, RWin
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _INPUT_UNION(ctypes.Union):
+    _fields_ = [
+        ("mi", _MOUSEINPUT),
+        ("ki", _KEYBDINPUT),
+    ]
+
+
+class _INPUT(ctypes.Structure):
+    _fields_ = [
+        ("type", wintypes.DWORD),
+        ("u", _INPUT_UNION),
+    ]
+
+
+class _DefaultWin32InputAPI:
+    """Opt-in stdlib ctypes wrapper around Win32 user32.SendInput.
+
+    [UNVERIFIED — REQUIRES MANUAL CHECK]: Live mouse/keyboard dispatch requires
+    an interactive Windows desktop session and explicit `dry_run=False` opt-in.
+    """
+
+    def __init__(self, user32: object | None = None) -> None:
+        if user32 is not None:
+            self._user32 = user32
+        else:
+            if os.name != "nt":
+                raise OSError("DefaultWin32InputAPI requires Windows (os.name == 'nt').")
+            self._user32 = ctypes.windll.user32
+
+    def _send_inputs(self, inputs: list[_INPUT]) -> None:
+        if not inputs:
+            return
+        arr = (_INPUT * len(inputs))(*inputs)
+        self._user32.SendInput(len(inputs), ctypes.byref(arr), ctypes.sizeof(_INPUT))
+
+    def click_norm(self, x_norm: int, y_norm: int) -> None:
+        screen_w = max(int(self._user32.GetSystemMetrics(_SM_CXSCREEN)), 1)
+        screen_h = max(int(self._user32.GetSystemMetrics(_SM_CYSCREEN)), 1)
+        px = int((x_norm / 1000.0) * (screen_w - 1))
+        py = int((y_norm / 1000.0) * (screen_h - 1))
+        abs_x = int((px * 65535) / max(screen_w - 1, 1))
+        abs_y = int((py * 65535) / max(screen_h - 1, 1))
+        inputs = [
+            _INPUT(
+                type=_INPUT_MOUSE,
+                u=_INPUT_UNION(mi=_MOUSEINPUT(dx=abs_x, dy=abs_y, dwFlags=_MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE)),
+            ),
+            _INPUT(
+                type=_INPUT_MOUSE,
+                u=_INPUT_UNION(mi=_MOUSEINPUT(dx=0, dy=0, dwFlags=_MOUSEEVENTF_LEFTDOWN)),
+            ),
+            _INPUT(
+                type=_INPUT_MOUSE,
+                u=_INPUT_UNION(mi=_MOUSEINPUT(dx=0, dy=0, dwFlags=_MOUSEEVENTF_LEFTUP)),
+            ),
+        ]
+        self._send_inputs(inputs)
+
+    def scroll(self, direction: str, amount: int) -> None:
+        ticks = max(int(amount), 1)
+        delta = -120 * ticks if direction.strip().lower() == "down" else 120 * ticks
+        wheel = _INPUT(
+            type=_INPUT_MOUSE,
+            u=_INPUT_UNION(mi=_MOUSEINPUT(dx=0, dy=0, mouseData=delta & 0xFFFFFFFF, dwFlags=_MOUSEEVENTF_WHEEL)),
+        )
+        self._send_inputs([wheel])
+
+    def release_modifiers(self) -> None:
+        inputs = [
+            _INPUT(
+                type=_INPUT_KEYBOARD,
+                u=_INPUT_UNION(ki=_KEYBDINPUT(wVk=vk, dwFlags=_KEYEVENTF_KEYUP)),
+            )
+            for vk in _MODIFIER_VKS
+        ]
+        self._send_inputs(inputs)
+
+
 class WindowsSendInputActuator:
     """Opt-in Win32 SendInput actuator wrapper.
 
